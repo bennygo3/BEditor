@@ -54,6 +54,8 @@ import { calculateFittingError } from "./engine/geometry/fitting/fittingError";
 import { fitBezierSegments } from "./engine/geometry/fitting/fitPath";
 import { refineParameters } from "./engine/geometry/fitting/refineParameters";
 
+import { identityViewport, screenToWorld } from "./engine/math/viewport";
+
 
 function buildDemoScene() {
     // return createScene(); // -> use this for a blank canvas
@@ -215,6 +217,7 @@ function main(): void {
         ctx
     );
 
+    const viewport = identityViewport();
     const scene = buildDemoScene();
     const editorState = createEditorState(scene);
     const history = new CommandHistory();
@@ -298,6 +301,35 @@ function main(): void {
         };
 
         reader.readAsDataURL(file);
+    }
+
+    // mouse coordinates - into -> canvas-screen coordinates
+    function getCanvasScreenPoint(
+        clientX: number,
+        clientY: number
+    ): Vec2 {
+        const rect = canvas.getBoundingClientRect();
+
+        return {
+            x: clientX - rect.left,
+            y: clientY - rect.top,
+        };
+    }
+
+    // mouse interactions helper. operates in world coordinates, not screen coordinates
+    function getCanvasWorldPoint(
+        clientX: number,
+        clientY: number
+    ): Vec2 {
+        const screenPoint = getCanvasScreenPoint(
+            clientX,
+            clientY
+        );
+
+        return screenToWorld(
+            screenPoint,
+            viewport
+        );
     }
 
     let activeTool: Tool = "select";
@@ -975,100 +1007,123 @@ function main(): void {
     let interaction: InteractionMode = { type: "idle" };
 
     function render(): void {
-        renderer.renderScene(editorState.scene);
+        if (!ctx) return;
 
-        // Multi-selected shapes
-        for (const selectedId of editorState.selectedShapeIds) {
-            if (selectedId === editorState.selectedShapeId) continue;
+        ctx.save();
 
-            const shape = findShapeById(editorState.scene, selectedId);
+        // apply viewport position
+        ctx.translate(
+            viewport.pan.x,
+            viewport.pan.y
+        );
 
-            if (shape) {
-                renderer.renderBounds(shape, { color: "rgb(22, 163, 74)" });
-            }
-        }
+        // apply viewport zoom
+        ctx.scale(
+            viewport.zoom,
+            viewport.zoom
+        )
 
-        if (editorState.selectedShapeIds.length > 1) {
-            const groupBounds = getGroupBoundsWorld(
-                editorState.scene,
-                editorState.selectedShapeIds
-            );
+        try {
+            renderer.renderScene(editorState.scene);
 
-            if (groupBounds) {
-                renderer.renderMarquee(groupBounds);
-            }
-        }
+            // Multi-selected shapes
+            for (const selectedId of editorState.selectedShapeIds) {
+                if (selectedId === editorState.selectedShapeId) continue;
 
-        // Primary selected shape
-        if (editorState.selectedShapeId) {
-            const shape = findShapeById(
-                editorState.scene,
-                editorState.selectedShapeId
-            );
+                const shape = findShapeById(editorState.scene, selectedId);
 
-            if (shape) {
-                renderer.renderBounds(shape, { color: "#16a34a" });
-                renderer.renderRotateHandle(shape);
-
-                if (shape.type === "rect") {
-                    renderer.renderRectHandles(shape);
-                }
-
-                if (shape.type === "ellipse") {
-                    renderer.renderEllipseHandles(shape);
-                }
-
-                if (shape.type === "line") {
-                    renderer.renderLineHandles(shape);
-                }
-
-                if (shape.type === "image") {
-                    renderer.renderImageHandles(shape);
+                if (shape) {
+                    renderer.renderBounds(shape, { color: "rgb(22, 163, 74)" });
                 }
             }
-        }
 
-        if (
-            editorState.hoveredShapeId &&
-            editorState.hoveredShapeId !== editorState.selectedShapeId
-        ) {
-            const hoveredShape = findShapeById(
-                editorState.scene, editorState.hoveredShapeId
-            );
-
-            if (hoveredShape) {
-                renderer.renderBounds(hoveredShape, { color: "#94a3b8" })
-            }
-        }
-
-        if (interaction.type === "marquee-selecting") {
-            const marqueeBounds = makeBoundsFromPoints(
-                interaction.startPoint,
-                interaction.currentPoint
-            );
-
-            renderer.renderMarquee(marqueeBounds);
-        }
-
-        if (interaction.type === "creating-mask") {
-            const image = findShapeById(
-                editorState.scene,
-                interaction.imageId
-            );
-
-            if (image && image.type === "image" && interaction.rawPoints.length >= 2) {
-                const previewPath = makeSmoothBezierPath(
-                    interaction.rawPoints,
-                    false,
-                    2
+            if (editorState.selectedShapeIds.length > 1) {
+                const groupBounds = getGroupBoundsWorld(
+                    editorState.scene,
+                    editorState.selectedShapeIds
                 );
 
-                renderer.renderMaskPreview(previewPath, image.transform);
+                if (groupBounds) {
+                    renderer.renderMarquee(groupBounds);
+                }
             }
+
+            // Primary selected shape
+            if (editorState.selectedShapeId) {
+                const shape = findShapeById(
+                    editorState.scene,
+                    editorState.selectedShapeId
+                );
+
+                if (shape) {
+                    renderer.renderBounds(shape, { color: "#16a34a" });
+                    renderer.renderRotateHandle(shape);
+
+                    if (shape.type === "rect") {
+                        renderer.renderRectHandles(shape);
+                    }
+
+                    if (shape.type === "ellipse") {
+                        renderer.renderEllipseHandles(shape);
+                    }
+
+                    if (shape.type === "line") {
+                        renderer.renderLineHandles(shape);
+                    }
+
+                    if (shape.type === "image") {
+                        renderer.renderImageHandles(shape);
+                    }
+                }
+            }
+
+            if (
+                editorState.hoveredShapeId &&
+                editorState.hoveredShapeId !== editorState.selectedShapeId
+            ) {
+                const hoveredShape = findShapeById(
+                    editorState.scene, editorState.hoveredShapeId
+                );
+
+                if (hoveredShape) {
+                    renderer.renderBounds(hoveredShape, { color: "#94a3b8" })
+                }
+            }
+
+            if (interaction.type === "marquee-selecting") {
+                const marqueeBounds = makeBoundsFromPoints(
+                    interaction.startPoint,
+                    interaction.currentPoint
+                );
+
+                renderer.renderMarquee(marqueeBounds);
+            }
+
+            if (interaction.type === "creating-mask") {
+                const image = findShapeById(
+                    editorState.scene,
+                    interaction.imageId
+                );
+
+                if (image && image.type === "image" && interaction.rawPoints.length >= 2) {
+                    const previewPath = makeSmoothBezierPath(
+                        interaction.rawPoints,
+                        false,
+                        2
+                    );
+
+                    renderer.renderMaskPreview(previewPath, image.transform);
+                }
+            }
+
+        } finally {
+            ctx.restore();
         }
+
 
         renderLayersPanel(); // every time scene changes, the layer panel says sync-ed
     }
+
 
     function renderSceneOnly(): void {
         renderer.renderScene(editorState.scene);
@@ -1077,12 +1132,16 @@ function main(): void {
     syncActiveToolButtons();
 
     canvas.addEventListener("mousedown", (event) => {
-        const rect = canvas.getBoundingClientRect();
-
-        const point = vec2(
-            event.clientX - rect.left,
-            event.clientY - rect.top
+        const point = getCanvasWorldPoint(
+            event.clientX,
+            event.clientY
         );
+        // const rect = canvas.getBoundingClientRect();
+
+        // const point = vec2(
+        //     event.clientX - rect.left,
+        //     event.clientY - rect.top
+        // );
 
         if (activeTool === "rect") {
             const previewShapeId = generateId("rect");
