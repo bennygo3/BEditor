@@ -3,6 +3,7 @@ import type { CubicBezier } from "./cubicBezier";
 import { chordLengthParameters } from "./parameterize";
 import { fitCubicLeastSquares } from "./fitCubic";
 import { calculateFittingError } from "./fittingError";
+import { refineParameters } from "./refineParameters";
 
 // calculate a unit vector pointing from one point toward another
 function getDirection(from: Vec2, to: Vec2): Vec2 {
@@ -66,7 +67,7 @@ function fitSegment(
     maxAllowedSquaredError: number
 ): CubicBezier[] {
 
-    //Base case: Two points define one straight segment
+    //Base case: Two points can be connected directly
     if (points.length === 2) {
         return [
             createLineCubic(points[0], points[1])
@@ -74,10 +75,10 @@ function fitSegment(
     }
 
     // step 1: estimate parameter posiitions
-    const parameters = chordLengthParameters(points);
+    let parameters = chordLengthParameters(points);
 
     // step 2: fit one cubic using least squares
-    const curve = fitCubicLeastSquares(
+    let curve = fitCubicLeastSquares(
         points,
         parameters,
         startTangent,
@@ -85,32 +86,88 @@ function fitSegment(
     );
 
     // step 3: measure how well it fits
-    const { 
-        maxSquaredError,
-        splitIndex
-    } = calculateFittingError(
-        points, 
+    let error = calculateFittingError(
+        points,
         parameters,
         curve
     );
 
-    // if the fit is good enough, accept it
-    if (maxSquaredError <= maxAllowedSquaredError) return [curve];
+    // Keep track of the best fit
+    let bestCurve = curve;
+    let bestError = error.maxSquaredError;
+    let bestSplitIndex = error.splitIndex;
 
-    // a bad fit must have an interior point where the samples can be divided
-    if (splitIndex <= 0 || splitIndex >= points.length - 1) {
+    // Step 4: Try imrpoving the fit before subdividing
+    const maxIterations = 5;
+
+    for (let iteration = 0; iteration < maxIterations; iteration++) {
+        if (bestError <= maxAllowedSquaredError) {
+            break;
+        }
+
+        // adjust where samples are assigned along the current curve
+        const refinedParameters = refineParameters(
+            points,
+            parameters,
+            curve
+        );
+
+        // stop if refinement made no changes
+        const unchanged = refinedParameters.every((value, index) => 
+            value === parameters[index]
+        );
+
+        if (unchanged) break;
+
+        // recalculate the control points using the newly estimated parameters
+        const refinedCurve = fitCubicLeastSquares(
+            points,
+            refinedParameters,
+            startTangent,
+            endTangent
+        );
+
+        // measure the new fitting error
+        const refinedError = calculateFittingError(
+            points,
+            refinedParameters,
+            refinedCurve
+        );
+
+        // keep improvements; dont replace a better curve with a worse one
+        if (refinedError.maxSquaredError < bestError) {
+            bestCurve = refinedCurve;
+
+            bestError = refinedError.maxSquaredError;
+
+            bestSplitIndex = refinedError.splitIndex;
+
+            // use this improvement as the starting point for another round
+            curve = refinedCurve;
+            parameters = refinedParameters;
+        } else {
+            // no improvement: stop iterating
+            break; 
+        }
+    }
+
+    // Step 5: accept the best curve if it meets the permitted error threshold
+    if (bestError <= maxAllowedSquaredError) {
+        return[bestCurve];
+    }
+
+    // Step 6: if refinement wasnt sufficient, split at the worst-fitting sample
+    if (bestSplitIndex <= 0 || bestSplitIndex >= points.length - 1) {
         throw new Error("Unable to subdivide Bezier samples");
     }
 
-    // step 4: estimate the tangent where the two sections will meet
-    const middleTangent = getSplitTangent(points, splitIndex);
+    const middleTangent = getSplitTangent(points, bestSplitIndex);
 
-    // both sections include the split point so their endpoints meet exactly
-    const leftPoints = points.slice(0, splitIndex + 1);
+    const leftPoints = points.slice(0, bestSplitIndex + 1);
 
-    const rightPoints = points.slice(splitIndex);
+    const rightPoints = points.slice(bestSplitIndex);
 
-    // step 5: recursively fit the left side
+    // recursively fit each side
     const leftCurves = fitSegment(
         leftPoints,
         startTangent,
@@ -118,7 +175,6 @@ function fitSegment(
         maxAllowedSquaredError
     );
 
-    // step 6: recursively fit the right side
     const rightCurves = fitSegment(
         rightPoints,
         middleTangent,
@@ -126,12 +182,59 @@ function fitSegment(
         maxAllowedSquaredError
     );
 
-    // combine them in drawing order
     return [
         ...leftCurves,
         ...rightCurves
     ];
 }
+
+    // const { 
+    //     maxSquaredError,
+    //     splitIndex
+    // } = calculateFittingError(
+    //     points, 
+    //     parameters,
+    //     curve
+    // );
+
+    // if the fit is good enough, accept it
+    // if (maxSquaredError <= maxAllowedSquaredError) return [curve];
+
+    // a bad fit must have an interior point where the samples can be divided
+    // if (splitIndex <= 0 || splitIndex >= points.length - 1) {
+    //     throw new Error("Unable to subdivide Bezier samples");
+    // }
+
+    // step 4: estimate the tangent where the two sections will meet
+    // const middleTangent = getSplitTangent(points, splitIndex);
+
+    // both sections include the split point so their endpoints meet exactly
+    // const leftPoints = points.slice(0, splitIndex + 1);
+
+    // const rightPoints = points.slice(splitIndex);
+
+    // step 5: recursively fit the left side
+    // const leftCurves = fitSegment(
+    //     leftPoints,
+    //     startTangent,
+    //     middleTangent,
+    //     maxAllowedSquaredError
+    // );
+
+    // step 6: recursively fit the right side
+    // const rightCurves = fitSegment(
+    //     rightPoints,
+    //     middleTangent,
+    //     endTangent,
+    //     maxAllowedSquaredError
+    // );
+
+    // combine them in drawing order
+    // return [
+    //     ...leftCurves,
+    //     ...rightCurves
+    // ];
+// }
 
 // public entry point for the new fitting engine
 export function fitBezierSegments(

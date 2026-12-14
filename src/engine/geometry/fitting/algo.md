@@ -798,7 +798,71 @@ Later, introduction of additional strategies will be needed for difficult geomet
 
     console.assert(finalError.maxSquaredError < initialError.maxSquaredError, "expected refinement to reduce the error")
 
+Expected behavior:
 
+The parameter estimates should move toward:
+
+[0, 0.25, 0.5, 0.75, 1]
+
+and the final squared error should be significantly smaller than the initial error.
+
+Reproducing those decimal values perfectly after a fixed number of iterations isn't the goal of the test here. 
+It is a test to see if the corrections improve the fit.
+
+In the complete fitting algorightm, the final curve (trace) isn't known in advance. 
+Therefore an alternation between two operations is required:
+
+    1. Fit a Bezier curve using the current parameter estimates.
+    2. Refine the parameter estimates using that fitted curve, then fit again.
+
+A new measurement of the new error after each iteration will be required, then retaining of the best result rather than
+assuming every refinement improves the final curve. This is next up...
+
+Results of the test
+
+Initial iteration: 
+    
+- 2nd parameter: 0.35      - 3rd parameter: 0.58      - 4th parameter: 0.82 
+
+Iteration 1:      
+    
+- 2nd parameter: 0.221826  - 3rd parameter: 0.502661  - 4th parameter: 0.760527
+
+Iteration 2:
+
+- 2nd parameter: 0.248179  - 3rd parameter: 0.500000  - 4th parameter: 0.750262
+
+Iteration 3:
+
+- 2nd parameter: 0.249992  - 3rd parameter: 0.500000  - 4th parameter: 0.750000
+
+Iteration 4:
+
+- 2nd parameter: 0.250000  - 3rd parameter: 0.500000  - 4th parameter: 0.750000
+
+Iteration 5: 
+
+- 2nd parameter: 0.25      - 3rd parameter: 0.5       - 4th parameter: 0.75
+
+Initial maximum squared error: 301.50
+
+Final maximum squared error: 0
+
+*the control points weren't the problem in this test. The parameter estimates were. The curve
+was already correct; Newton-Raphson found the appropriate positions along it.
+
+Next is to integrate refinement into the recursive fitting algorithm.
+
+-Combine fitting and refinement-
+
+Currently the fitSegment() function follows this process:
+
+Estimate parameters -> Fit cubic -> Calculate error -> Accept or subdivide
+
+It will eventually:
+
+Estimate parameters -> Fit cubic -> It the fit good enough? Yes -> Accept / No -> Refine parameters -> Refit cubic -> Recalculate error -> Repeat (limited attempts) -> Still inaccurate? -> No -> Accept / Yes -> Subdivide
+    
 
 
 
