@@ -332,6 +332,42 @@ function main(): void {
         );
     }
 
+    // zoom feature function
+    function zoomAtPoint(
+        screenPoint: Vec2,
+        zoomFactor: number
+    ): void {
+        // dtermine world-space point that is currently beneath the cursor
+        const worldPoint = screenToWorld(
+            screenPoint,
+            viewport
+        );
+
+        const nextZoom = Math.max(
+            0.25,
+            Math.min(
+                8,
+                viewport.zoom * zoomFactor
+            )
+        );
+
+        viewport.zoom = nextZoom;
+
+        // recalculate pan so that the world point remains beneath the mouse after zooming
+        viewport.pan.x = screenPoint.x - worldPoint.x * viewport.zoom;
+
+        viewport.pan.y = screenPoint.y - worldPoint.y * viewport.zoom;
+
+        updateZoomLabel();
+        render();
+    }
+
+    function updateZoomLabel(): void {
+
+    }
+
+
+
     let activeTool: Tool = "select";
 
     /* a colon (after currentStyle) denotes the TYPE. semi colons are used to separate properties; 
@@ -1004,6 +1040,31 @@ function main(): void {
         importImageFile(file, dropPoint);
     });
 
+    canvas.addEventListener("wheel", (event) => {
+        // on Mac, option + scroll activates the canvas zoom
+        if (!event.altKey) {
+            return;
+        }
+
+        event.preventDefault();
+
+        const screenPoint = getCanvasScreenPoint(
+            event.clientX,
+            event.clientY
+        );
+
+        const zoomFactor = Math.exp(
+            -event.deltaY * 0.002
+        );
+
+        zoomAtPoint(
+            screenPoint,
+            zoomFactor
+        );
+    },
+    { passive: false }
+);
+
     let interaction: InteractionMode = { type: "idle" };
 
     function render(): void {
@@ -1474,12 +1535,17 @@ function main(): void {
 
     canvas.addEventListener("mousemove", (event) => {
 
-        const rect = canvas.getBoundingClientRect();
-
-        const point = vec2(
-            event.clientX - rect.left,
-            event.clientY - rect.top
+        const point = getCanvasWorldPoint(
+            event.clientX,
+            event.clientY
         );
+
+        // const rect = canvas.getBoundingClientRect();
+
+        // const point = vec2(
+        //     event.clientX - rect.left,
+        //     event.clientY - rect.top
+        // );
 
         if (interaction.type === "creating-brush") {
             const distance = Math.hypot(
@@ -1919,12 +1985,17 @@ function main(): void {
     });
 
     canvas.addEventListener("mouseup", (event) => {
-        const rect = canvas.getBoundingClientRect();
-
-        const point = vec2(
-            event.clientX - rect.left,
-            event.clientY - rect.top
+        
+        const point = getCanvasWorldPoint(
+            event.clientX,
+            event.clientY
         );
+        // const rect = canvas.getBoundingClientRect();
+
+        // const point = vec2(
+        //     event.clientX - rect.left,
+        //     event.clientY - rect.top
+        // );
 
         if (interaction.type === "creating-brush") {
             const shape = findShapeById(
